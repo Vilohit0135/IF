@@ -125,6 +125,11 @@ body {
   opacity: 0.26;
 }
 
+/* Keep the shared watermark centered when switching between layouts of different heights. */
+html:has(.gallery-spotlight) {
+  scrollbar-gutter: stable;
+}
+
 @media (width < 40rem) {
   .gallery-spotlight::after {
     background-position-y: 20rem;
