@@ -346,10 +346,6 @@ body:has(.sign-in-intro) > :is(header, footer) {
   transition: translate 0.2s ease-out;
 }
 
-.deck:not([data-dragging]) .deck-compact:hover > * {
-  translate: 0 -0.3rem;
-}
-
 /* A veil that dims cards the deeper they sit in a pile. */
 .deck-compact::after {
   content: "";
@@ -362,8 +358,19 @@ body:has(.sign-in-intro) > :is(header, footer) {
   transition: translate 0.2s ease-out;
 }
 
-.deck:not([data-dragging]) .deck-compact:hover::after {
-  translate: 0 -0.3rem;
+@media (hover: hover) and (pointer: fine) {
+  .deck:not([data-dragging]) .deck-compact:hover > *,
+  .deck:not([data-dragging]) .deck-compact:hover::after {
+    translate: 0 -0.3rem;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  /* Keep moving cards translucent without re-blurring the overlapping cards on each frame. */
+  .deck .idea-glass {
+    background: rgb(255 255 255 / 0.9);
+    backdrop-filter: none;
+  }
 }
 
 .deck-arrow {

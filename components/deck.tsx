@@ -39,6 +39,8 @@ type Drag = {
   /** How many pixels of travel move the deck by one card. */
   cardPx: number;
   dragging: boolean;
+  offset: number;
+  frame: number | null;
   lastX: number;
   lastTime: number;
   /** Sideways speed in px per ms, smoothed over the last few moves. */
@@ -109,7 +111,11 @@ export function Deck({
       if (heightChange.current?.playState !== "running") height.current = element.offsetHeight;
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      const frame = drag.current?.frame;
+      if (frame != null) cancelAnimationFrame(frame);
+    };
   }, []);
 
   // A sideways swipe on a trackpad moves one card. React's wheel listeners can't
@@ -149,7 +155,7 @@ export function Deck({
   }
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (count < 2 || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (count < 2 || drag.current || (event.pointerType === "mouse" && event.button !== 0)) return;
     // Dragging inside a text field selects text.
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
     const slot = event.currentTarget.querySelector<HTMLElement>(".deck-slot");
@@ -159,6 +165,8 @@ export function Deck({
       startY: event.clientY,
       cardPx: (slot?.offsetWidth ?? 400) * 0.8,
       dragging: false,
+      offset: 0,
+      frame: null,
       lastX: event.clientX,
       lastTime: event.timeStamp,
       speed: 0,
@@ -189,8 +197,13 @@ export function Deck({
       state.lastX = event.clientX;
       state.lastTime = event.timeStamp;
     }
-    const cards = Math.max(-2.5, Math.min(2.5, travelled / state.cardPx));
-    element.style.setProperty("--drag", String(cards));
+    state.offset = Math.max(-2.5, Math.min(2.5, travelled / state.cardPx));
+    if (state.frame === null) {
+      state.frame = requestAnimationFrame(() => {
+        state.frame = null;
+        element.style.setProperty("--drag", String(state.offset));
+      });
+    }
   }
 
   function endDrag(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
@@ -200,7 +213,9 @@ export function Deck({
     drag.current = null;
     if (!state.dragging) return;
 
-    const dragged = Number(element.style.getPropertyValue("--drag")) || 0;
+    if (state.frame !== null) cancelAnimationFrame(state.frame);
+    const dragged = state.offset;
+    element.style.setProperty("--drag", String(dragged));
     // Dragging left (negative) brings the next card in.
     let cards = cancelled ? 0 : Math.round(-dragged);
     if (!cancelled && cards === 0 && Math.abs(state.speed) > FLICK_SPEED) {
@@ -218,6 +233,10 @@ export function Deck({
     if (cards !== 0) {
       released.current = dragged + cards;
       flushSync(() => onMove(cards));
+    } else {
+      // Resolve the final drag pose before enabling the transition back.
+      const slot = element.querySelector(".deck-slot[data-active]");
+      if (slot) getComputedStyle(slot).getPropertyValue("--d");
     }
     // With the hold released, every card eases from where the drag left it to its place.
     delete element.dataset.dragging;
@@ -243,8 +262,12 @@ export function Deck({
       onKeyDown={handleKeyDown}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
+      onPointerLeave={(event) => {
+        if (!drag.current?.dragging) endDrag(event, true);
+      }}
       onPointerUp={(event) => endDrag(event, false)}
       onPointerCancel={(event) => endDrag(event, true)}
+      onLostPointerCapture={(event) => endDrag(event, true)}
       onClickCapture={handleClickCapture}
       // Stops the browser picking up a link or picture as something to drag away.
       onDragStart={(event) => event.preventDefault()}
