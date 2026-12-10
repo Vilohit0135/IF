@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense, ViewTransition } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowLeftIcon } from "@/components/icons";
 import { SignInForm } from "@/components/sign-in-form";
+import { getViewer } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Sign in · Idea Factory" };
 
@@ -13,6 +15,7 @@ export default function SignInPage() {
         <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-14">
           {/* The form reads ?next= from the URL, which is only known per request. */}
           <Suspense fallback={<SignInSkeleton />}>
+            <HomeIfSignedIn />
             <SignInForm />
           </Suspense>
           <p className="mt-6 text-center">
@@ -28,6 +31,15 @@ export default function SignInPage() {
       </div>
     </ViewTransition>
   );
+}
+
+/**
+ * Someone already signed in has nothing to do here, for example after pressing
+ * Back from an idea's app they signed in to launch. Send them to the home page.
+ */
+async function HomeIfSignedIn() {
+  if (await getViewer()) redirect("/");
+  return null;
 }
 
 /** The sign-in card's outline, at the same size, while the form loads. */
