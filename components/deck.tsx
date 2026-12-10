@@ -73,6 +73,8 @@ export function Deck({
   // Where a just-released drag left the cards, measured from their new places.
   const released = useRef<number | null>(null);
   const justDragged = useRef(false);
+  // Ends the moving state once the cards have settled after a drag.
+  const settle = useRef<number | null>(null);
   const height = useRef<number | null>(null);
   const heightChange = useRef<Animation | null>(null);
 
@@ -115,6 +117,7 @@ export function Deck({
       observer.disconnect();
       const frame = drag.current?.frame;
       if (frame != null) cancelAnimationFrame(frame);
+      if (settle.current !== null) window.clearTimeout(settle.current);
     };
   }, []);
 
@@ -188,6 +191,8 @@ export function Deck({
       state.dragging = true;
       element.setPointerCapture(event.pointerId);
       element.dataset.dragging = "";
+      if (settle.current !== null) window.clearTimeout(settle.current);
+      element.dataset.moving = "";
       window.getSelection()?.removeAllRanges();
     }
 
@@ -229,7 +234,11 @@ export function Deck({
     // The cards are already moving with the finger, so they carry on together
     // instead of setting off one after another as they do for a button press.
     element.style.setProperty("--stagger", "0ms");
-    window.setTimeout(() => element.style.removeProperty("--stagger"), 700);
+    settle.current = window.setTimeout(() => {
+      settle.current = null;
+      element.style.removeProperty("--stagger");
+      delete element.dataset.moving;
+    }, 700);
     if (cards !== 0) {
       released.current = dragged + cards;
       flushSync(() => onMove(cards));
@@ -267,7 +276,11 @@ export function Deck({
       }}
       onPointerUp={(event) => endDrag(event, false)}
       onPointerCancel={(event) => endDrag(event, true)}
-      onLostPointerCapture={(event) => endDrag(event, true)}
+      // On touch the card under the finger holds the pointer until the deck takes it, and
+      // that hand-over bubbles up here as a lost capture too: only the deck's own loss ends a drag.
+      onLostPointerCapture={(event) => {
+        if (event.target === event.currentTarget) endDrag(event, true);
+      }}
       onClickCapture={handleClickCapture}
       // Stops the browser picking up a link or picture as something to drag away.
       onDragStart={(event) => event.preventDefault()}

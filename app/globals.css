@@ -195,7 +195,43 @@ body:has(.sign-in-intro) > :is(header, footer) {
  */
 @property --d {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
+  initial-value: 0;
+}
+
+/*
+ * Everything that changes on every frame of a drag is kept from passing down on its
+ * own: the few parts of a card that use a value take it from their parent by name.
+ * Otherwise each frame would restyle every element inside every card, which is what
+ * made dragging stutter on phones.
+ */
+@property --drag {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --n {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --f {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --an {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --af {
+  syntax: "<number>";
+  inherits: false;
   initial-value: 0;
 }
 
@@ -272,6 +308,7 @@ body:has(.sign-in-intro) > :is(header, footer) {
 }
 
 .deck-slot {
+  --drag: inherit;
   --d: calc(var(--i) + var(--drag));
   /* The part of the journey between the middle and the side, and the part into the pile. */
   --n: clamp(-1, var(--d), 1);
@@ -308,8 +345,22 @@ body:has(.sign-in-intro) > :is(header, footer) {
   transition: none;
 }
 
+/*
+ * While a drag and its settle run, each card gets its own layer, so moving it is a
+ * cheap shuffle of finished pictures instead of repainting every card on every frame.
+ * It is dropped afterwards, so the cards at rest are drawn sharp at their final size.
+ */
+.deck[data-moving] .deck-slot {
+  will-change: transform, opacity;
+}
+
+.deck[data-moving] .deck-full {
+  will-change: opacity;
+}
+
 /* The full card. It fades out over the second half of the trip to the side. */
 .deck-full {
+  --an: inherit;
   position: absolute;
   inset: 0 0 auto;
   opacity: clamp(0, 2 - 2 * var(--an), 1);
@@ -327,6 +378,8 @@ body:has(.sign-in-intro) > :is(header, footer) {
  * it back to its true size, with sharp text, by the time it reaches the side.
  */
 .deck-compact {
+  --an: inherit;
+  --af: inherit;
   position: absolute;
   top: 0;
   left: 0;
@@ -348,6 +401,8 @@ body:has(.sign-in-intro) > :is(header, footer) {
 
 /* A veil that dims cards the deeper they sit in a pile. */
 .deck-compact::after {
+  --an: inherit;
+  --af: inherit;
   content: "";
   position: absolute;
   inset: 0;
