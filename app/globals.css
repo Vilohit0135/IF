@@ -346,16 +346,14 @@ body:has(.sign-in-intro) > :is(header, footer) {
 }
 
 /*
- * While a drag and its settle run, each card gets its own layer, so moving it is a
- * cheap shuffle of finished pictures instead of repainting every card on every frame.
- * It is dropped afterwards, so the cards at rest are drawn sharp at their final size.
+ * While a drag and its settle run, the cards near the middle get a layer each, so
+ * moving them is a cheap shuffle of finished pictures instead of repainting them on
+ * every frame. Only the near ones, as each layer is a full card picture held in the
+ * phone's graphics memory. It is dropped afterwards, so the cards at rest are drawn
+ * sharp at their final size.
  */
-.deck[data-moving] .deck-slot {
+.deck[data-moving] .deck-slot[data-near] {
   will-change: transform, opacity;
-}
-
-.deck[data-moving] .deck-full {
-  will-change: opacity;
 }
 
 /* The full card. It fades out over the second half of the trip to the side. */
@@ -421,9 +419,17 @@ body:has(.sign-in-intro) > :is(header, footer) {
 }
 
 @media (hover: none) and (pointer: coarse) {
-  /* Keep moving cards translucent without re-blurring the overlapping cards on each frame. */
+  /*
+   * No frosted glass anywhere in the deck on phones. Each blurred piece (the glass
+   * cards, the tags on a cover, the Save button) makes the browser keep the card
+   * behind it as extra picture layers and re-blur them on every frame of a swipe,
+   * which runs a phone out of graphics memory: the screen stutters and flashes.
+   */
   .deck .idea-glass {
     background: rgb(255 255 255 / 0.9);
+  }
+
+  .deck * {
     backdrop-filter: none;
   }
 }

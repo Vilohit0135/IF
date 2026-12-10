@@ -295,6 +295,7 @@ export function Deck({
             key={position}
             className="deck-slot"
             data-active={isActive ? "" : undefined}
+            data-near={distance <= 2 ? "" : undefined}
             style={
               {
                 "--i": offset,
