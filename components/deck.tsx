@@ -155,8 +155,9 @@ export function Deck({
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
-  // The cards easing into place after a drag: how far off they still are, in cards.
-  const settling = useRef<{ frame: number; shift: number } | null>(null);
+  // The cards gliding into place after a drag or an arrow: how far off they still
+  // are, in cards, and how fast they are moving, in cards per second.
+  const settling = useRef<{ frame: number; shift: number; velocity: number } | null>(null);
   const height = useRef<number | null>(null);
   const heightChange = useRef<Animation | null>(null);
 
@@ -234,15 +235,15 @@ export function Deck({
     return () => element.removeEventListener("wheel", onWheel);
   }, [count, onMove]);
 
-  /** Stops a settle where it is; returns how far off the cards were left, in cards. */
+  /** Stops a glide where it is; returns how far off the cards were left and their speed. */
   function stopSettling(element: HTMLElement) {
     const run = settling.current;
-    if (!run) return 0;
+    if (!run) return { shift: 0, velocity: 0 };
     cancelAnimationFrame(run.frame);
     settling.current = null;
     unposeCards(element);
     delete element.dataset.held;
-    return run.shift;
+    return { shift: run.shift, velocity: run.velocity };
   }
 
   /**
@@ -267,9 +268,27 @@ export function Deck({
       const velocity = (speed - w * b * t) * decay;
       poseCards(element, shift, geometry);
       if ((Math.abs(shift) < 0.002 && Math.abs(velocity) < 0.05) || t > 2) return done();
-      settling.current = { frame: requestAnimationFrame(frame), shift };
+      settling.current = { frame: requestAnimationFrame(frame), shift, velocity };
     };
-    settling.current = { frame: requestAnimationFrame(frame), shift: from };
+    settling.current = { frame: requestAnimationFrame(frame), shift: from, velocity: speed };
+  }
+
+  /**
+   * Moves on by `cards` with the same glide a swipe ends in. Phones use this for the
+   * arrows: CSS's own move, with its dealt-hand stagger, is too heavy for them to
+   * draw smoothly. Taps in quick succession carry the cards on without a stop.
+   */
+  function glide(cards: number) {
+    const element = stage.current;
+    if (!element || drag.current?.dragging) return;
+    if (prefersReducedMotion() || !window.matchMedia("(pointer: coarse)").matches) return onMove(cards);
+    const { shift, velocity } = stopSettling(element);
+    const geometry = readGeometry(element);
+    element.dataset.held = "";
+    flushSync(() => onMove(cards));
+    // Seen from their new places, the cards start where they were.
+    poseCards(element, shift + cards, geometry);
+    settle(element, shift + cards, velocity, geometry);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -318,7 +337,7 @@ export function Deck({
       state.dragging = true;
       element.setPointerCapture(event.pointerId);
       // Catch the cards where a settle has got them to, if one is still running.
-      state.base = stopSettling(element);
+      state.base = stopSettling(element).shift;
       state.geometry = readGeometry(element);
       element.dataset.dragging = "";
       element.dataset.held = "";
@@ -454,19 +473,20 @@ export function Deck({
 
       {count > 1 && (
         <>
+          {/* On a phone both arrows are black outlines, kept clear of the screen's edges. */}
           <button
             type="button"
             aria-label="Previous idea"
-            onClick={() => onMove(-1)}
-            className="deck-arrow left-[calc(50%-var(--main-w)/2)] hidden size-10 place-items-center rounded-full border border-line bg-surface text-muted shadow-md shadow-ink/10 transition-colors hover:text-accent-strong md:grid"
+            onClick={() => glide(-1)}
+            className="deck-arrow left-[max(calc(50%-var(--main-w)/2),1.5rem)] grid size-10 place-items-center rounded-full border-[1.5px] border-ink bg-surface/90 text-ink shadow-md shadow-ink/10 transition-colors md:border md:border-line md:bg-surface md:text-muted md:hover:text-accent-strong"
           >
             <ChevronLeftIcon width={18} height={18} />
           </button>
           <button
             type="button"
             aria-label="Next idea"
-            onClick={() => onMove(1)}
-            className="deck-arrow left-[calc(50%+var(--main-w)/2)] hidden size-10 place-items-center rounded-full bg-accent text-white shadow-md shadow-accent/30 transition-colors hover:bg-accent-strong md:grid"
+            onClick={() => glide(1)}
+            className="deck-arrow left-[min(calc(50%+var(--main-w)/2),calc(100%-1.5rem))] grid size-10 place-items-center rounded-full border-[1.5px] border-ink bg-surface/90 text-ink shadow-md shadow-ink/10 transition-colors md:border-0 md:bg-accent md:text-white md:shadow-accent/30 md:hover:bg-accent-strong"
           >
             <ChevronRightIcon width={18} height={18} />
           </button>
