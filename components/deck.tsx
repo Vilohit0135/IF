@@ -32,6 +32,103 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+/** A CSS cubic-bezier() timing function, for easing done in script. */
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const curve = (a: number, b: number, t: number) =>
+    3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (x: number) => {
+    // x runs one way along the curve, so halving the range finds the t that gives it.
+    let low = 0;
+    let high = 1;
+    let t = x;
+    for (let i = 0; i < 24; i++) {
+      const at = curve(x1, x2, t);
+      if (Math.abs(at - x) < 1e-5) break;
+      if (at < x) low = t;
+      else high = t;
+      t = (low + high) / 2;
+    }
+    return curve(y1, y2, t);
+  };
+}
+
+// The same curve as --deck-ease in globals.css: it overshoots a little, so a card settles.
+const SETTLE_EASE = cubicBezier(0.3, 1.25, 0.5, 1);
+
+/** The deck's measurements, as globals.css works them out for the current screen. */
+type Geometry = {
+  step: number;
+  pileStep: number;
+  drop: number;
+  pileDrop: number;
+  tilt: number;
+  pileTilt: number;
+  k: number;
+  settleMs: number;
+};
+
+function readGeometry(stage: HTMLElement): Geometry {
+  const style = getComputedStyle(stage);
+  const read = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
+  return {
+    step: read("--step"),
+    pileStep: read("--pile-step"),
+    drop: read("--drop"),
+    pileDrop: read("--pile-drop"),
+    tilt: read("--tilt"),
+    pileTilt: read("--pile-tilt"),
+    k: read("--k") || 1,
+    settleMs: read("--deck-ms") || 520,
+  };
+}
+
+/**
+ * Puts every card where it sits when the deck is `shift` cards off its resting place.
+ * It is the pose `.deck-slot` works out in globals.css, done here as plain numbers
+ * and written straight onto each card: a phone keeps up with that on every frame of
+ * a drag, which it could not with the CSS version.
+ */
+function poseCards(stage: HTMLElement, shift: number, geometry: Geometry) {
+  const { step, pileStep, drop, pileDrop, tilt, pileTilt, k } = geometry;
+  for (const slot of stage.querySelectorAll<HTMLElement>(":scope > .deck-slot")) {
+    const d = Number(slot.style.getPropertyValue("--i")) + shift;
+    const n = clamp(d, -1, 1);
+    const f = clamp(d - n, -3, 3);
+    const an = Math.abs(n);
+    const af = Math.abs(f);
+    const style = slot.style;
+    style.transform =
+      `translate(${n * step + f * pileStep}px, ${an * drop + af * pileDrop}px) ` +
+      `rotate(${n * tilt + f * pileTilt}deg) scale(${1 - an * (1 - k)})`;
+    style.opacity = String(clamp(3 - af, 0, 1));
+    style.zIndex = String(Math.round(100 - (an + af) * 10));
+    const full = slot.querySelector<HTMLElement>(":scope > .deck-full");
+    if (full) full.style.opacity = String(clamp(2 - 2 * an, 0, 1));
+    const compact = slot.querySelector<HTMLElement>(":scope > .deck-compact");
+    if (compact) {
+      compact.style.opacity = String(clamp(2.5 * an - 0.75, 0, 1));
+      compact.style.setProperty("--veil", String(an * 0.1 + af * 0.24));
+    }
+  }
+}
+
+/** Hands every card back to CSS. */
+function unposeCards(stage: HTMLElement) {
+  for (const slot of stage.querySelectorAll<HTMLElement>(":scope > .deck-slot")) {
+    slot.style.removeProperty("transform");
+    slot.style.removeProperty("opacity");
+    slot.style.removeProperty("z-index");
+    slot.querySelector<HTMLElement>(":scope > .deck-full")?.style.removeProperty("opacity");
+    const compact = slot.querySelector<HTMLElement>(":scope > .deck-compact");
+    compact?.style.removeProperty("opacity");
+    compact?.style.removeProperty("--veil");
+  }
+}
+
 type Drag = {
   pointer: number;
   startX: number;
@@ -39,8 +136,12 @@ type Drag = {
   /** How many pixels of travel move the deck by one card. */
   cardPx: number;
   dragging: boolean;
+  /** How far the cards already were from their places when the finger came down, in cards. */
+  base: number;
+  /** How far the drag has moved the deck, in cards. */
   offset: number;
   frame: number | null;
+  geometry: Geometry | null;
   lastX: number;
   lastTime: number;
   /** Sideways speed in px per ms, smoothed over the last few moves. */
@@ -54,7 +155,8 @@ type Drag = {
  *
  * Each card's pose comes from its distance to the middle (see `.deck` in
  * globals.css), so moving on is just a change of `active`: CSS carries every card
- * to its new place.
+ * to its new place. A drag, and the settling after it, place the cards from script
+ * instead (`poseCards`), as that is the part a phone has to redo on every frame.
  */
 export function Deck({
   ideas,
@@ -70,11 +172,9 @@ export function Deck({
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  // Where a just-released drag left the cards, measured from their new places.
-  const released = useRef<number | null>(null);
   const justDragged = useRef(false);
-  // Puts the dealt-hand stagger back once the cards have settled after a drag.
-  const settle = useRef<number | null>(null);
+  // The cards easing into place after a drag: how far off they still are, in cards.
+  const settling = useRef<{ frame: number; shift: number } | null>(null);
   const height = useRef<number | null>(null);
   const heightChange = useRef<Animation | null>(null);
 
@@ -87,11 +187,8 @@ export function Deck({
   useLayoutEffect(() => {
     const element = stage.current;
     if (!element) return;
-    // Hand a released drag over in the same step as the new positions, so no card jumps.
-    if (released.current !== null) {
-      element.style.setProperty("--drag", String(released.current));
-      released.current = null;
-    }
+    // A button or key press while the cards settle: let CSS take them from here.
+    stopSettling(element);
     const running = heightChange.current?.playState === "running";
     const from = running ? element.offsetHeight : height.current;
     heightChange.current?.cancel();
@@ -125,7 +222,7 @@ export function Deck({
       observer.disconnect();
       const frame = drag.current?.frame;
       if (frame != null) cancelAnimationFrame(frame);
-      if (settle.current !== null) window.clearTimeout(settle.current);
+      if (settling.current) cancelAnimationFrame(settling.current.frame);
     };
   }, []);
 
@@ -155,6 +252,36 @@ export function Deck({
     return () => element.removeEventListener("wheel", onWheel);
   }, [count, onMove]);
 
+  /** Stops a settle where it is; returns how far off the cards were left, in cards. */
+  function stopSettling(element: HTMLElement) {
+    const run = settling.current;
+    if (!run) return 0;
+    cancelAnimationFrame(run.frame);
+    settling.current = null;
+    unposeCards(element);
+    delete element.dataset.held;
+    return run.shift;
+  }
+
+  /** Eases the cards from `from` cards off their places back into them. */
+  function settle(element: HTMLElement, from: number, geometry: Geometry) {
+    const done = () => {
+      settling.current = null;
+      unposeCards(element);
+      delete element.dataset.held;
+    };
+    if (from === 0 || prefersReducedMotion()) return done();
+    const start = performance.now();
+    const frame = (now: number) => {
+      const progress = Math.min(1, (now - start) / geometry.settleMs);
+      const shift = from * (1 - SETTLE_EASE(progress));
+      poseCards(element, shift, geometry);
+      if (progress >= 1) return done();
+      settling.current = { frame: requestAnimationFrame(frame), shift };
+    };
+    settling.current = { frame: requestAnimationFrame(frame), shift: from };
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     // Arrow keys move the caret while someone is typing a comment.
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
@@ -176,8 +303,10 @@ export function Deck({
       startY: event.clientY,
       cardPx: (slot?.offsetWidth ?? 400) * 0.8,
       dragging: false,
+      base: 0,
       offset: 0,
       frame: null,
+      geometry: null,
       lastX: event.clientX,
       lastTime: event.timeStamp,
       speed: 0,
@@ -198,8 +327,11 @@ export function Deck({
       }
       state.dragging = true;
       element.setPointerCapture(event.pointerId);
+      // Catch the cards where a settle has got them to, if one is still running.
+      state.base = stopSettling(element);
+      state.geometry = readGeometry(element);
       element.dataset.dragging = "";
-      if (settle.current !== null) window.clearTimeout(settle.current);
+      element.dataset.held = "";
       window.getSelection()?.removeAllRanges();
     }
 
@@ -209,11 +341,11 @@ export function Deck({
       state.lastX = event.clientX;
       state.lastTime = event.timeStamp;
     }
-    state.offset = Math.max(-2.5, Math.min(2.5, travelled / state.cardPx));
+    state.offset = clamp(state.base + travelled / state.cardPx, -2.5, 2.5);
     if (state.frame === null) {
       state.frame = requestAnimationFrame(() => {
         state.frame = null;
-        element.style.setProperty("--drag", String(state.offset));
+        if (state.geometry) poseCards(element, state.offset, state.geometry);
       });
     }
   }
@@ -227,7 +359,7 @@ export function Deck({
 
     if (state.frame !== null) cancelAnimationFrame(state.frame);
     const dragged = state.offset;
-    element.style.setProperty("--drag", String(dragged));
+    const geometry = state.geometry ?? readGeometry(element);
     // Dragging left (negative) brings the next card in.
     let cards = cancelled ? 0 : Math.round(-dragged);
     if (!cancelled && cards === 0 && Math.abs(state.speed) > FLICK_SPEED) {
@@ -238,24 +370,17 @@ export function Deck({
     justDragged.current = true;
     window.setTimeout(() => (justDragged.current = false), 80);
 
-    // The cards are already moving with the finger, so they carry on together
-    // instead of setting off one after another as they do for a button press.
-    element.style.setProperty("--stagger", "0ms");
-    settle.current = window.setTimeout(() => {
-      settle.current = null;
-      element.style.removeProperty("--stagger");
-    }, 700);
-    if (cards !== 0) {
-      released.current = dragged + cards;
-      flushSync(() => onMove(cards));
-    } else {
-      // Resolve the final drag pose before enabling the transition back.
-      const slot = element.querySelector(".deck-slot[data-active]");
-      if (slot) getComputedStyle(slot).getPropertyValue("--d");
-    }
-    // With the hold released, every card eases from where the drag left it to its place.
     delete element.dataset.dragging;
-    element.style.setProperty("--drag", "0");
+    // Measured from the cards' new places, they are this far off when the finger lifts.
+    let left = dragged;
+    if (cards !== 0) {
+      left = dragged + cards;
+      flushSync(() => onMove(cards));
+      // Place the cards that just arrived at the ends before the screen is drawn.
+      poseCards(element, left, geometry);
+    }
+    // The cards are already moving with the finger, so they all ease in together.
+    settle(element, left, geometry);
   }
 
   function handleClickCapture(event: MouseEvent<HTMLDivElement>) {

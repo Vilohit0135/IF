@@ -191,7 +191,8 @@ body:has(.sign-in-intro) > :is(header, footer) {
  * beyond the pile behind it. It is registered as a number so it can be animated, and
  * everything about a card's pose (where it sits, its tilt, its size, which face
  * shows) is worked out from it. That is what makes a card straighten and grow as it
- * travels to the middle, and what lets a drag move the whole deck by fractions.
+ * travels to the middle when `active` changes. A drag does the same sum in script
+ * instead (`poseCards` in components/deck.tsx), which keeps phones smooth: keep the two in step.
  */
 @property --d {
   syntax: "<number>";
@@ -200,17 +201,10 @@ body:has(.sign-in-intro) > :is(header, footer) {
 }
 
 /*
- * Everything that changes on every frame of a drag is kept from passing down on its
+ * Everything that changes on every frame of a move is kept from passing down on its
  * own: the few parts of a card that use a value take it from their parent by name.
- * Otherwise each frame would restyle every element inside every card, which is what
- * made dragging stutter on phones.
+ * Otherwise each frame would restyle every element inside every card.
  */
-@property --drag {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 @property --n {
   syntax: "<number>";
   inherits: false;
@@ -235,6 +229,90 @@ body:has(.sign-in-intro) > :is(header, footer) {
   initial-value: 0;
 }
 
+/* How much a compact card is dimmed, set from script during a drag. */
+@property --veil {
+  syntax: "*";
+  inherits: false;
+}
+
+/*
+ * The deck's measurements are typed, so each is worked out once, to a plain length,
+ * angle or number. Untyped, every use would spell out the whole formula behind it
+ * (`--step` alone is a dozen terms) and re-read it for every card on every frame.
+ * The drag script also reads them from here.
+ */
+@property --main-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --side-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --step {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --pivot {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --gap {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --drop {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --pile-step {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --pile-drop {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --cover-h {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --tilt {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@property --pile-tilt {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@property --k {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 .deck {
   /* Give the middle card room for its action row, including on phones. */
   --main-w: clamp(min(92vw, 26rem), 56vw, 62rem);
@@ -255,8 +333,6 @@ body:has(.sign-in-intro) > :is(header, footer) {
   --side-w: calc(var(--main-w) * var(--k));
   --step: calc(var(--main-w) / 2 + var(--gap) + var(--side-w) / 2);
   --pivot: calc(var(--main-w) * 0.48);
-  /* How far the deck has been dragged, in cards. Set from script while a finger is down. */
-  --drag: 0;
   --deck-ms: 520ms;
   /* Slightly overshoots, so a card settles into place instead of stopping dead. */
   --deck-ease: cubic-bezier(0.3, 1.25, 0.5, 1);
@@ -308,8 +384,7 @@ body:has(.sign-in-intro) > :is(header, footer) {
 }
 
 .deck-slot {
-  --drag: inherit;
-  --d: calc(var(--i) + var(--drag));
+  --d: var(--i);
   /* The part of the journey between the middle and the side, and the part into the pile. */
   --n: clamp(-1, var(--d), 1);
   --f: clamp(-3, var(--d) - var(--n), 3);
@@ -341,7 +416,8 @@ body:has(.sign-in-intro) > :is(header, footer) {
   }
 }
 
-.deck[data-dragging] .deck-slot {
+/* While a finger is on the deck, and as the cards settle after it lifts, script places the cards. */
+.deck[data-held] .deck-slot {
   transition: none;
 }
 
@@ -408,7 +484,8 @@ body:has(.sign-in-intro) > :is(header, footer) {
   inset: 0;
   border-radius: 1rem;
   background: var(--color-canvas);
-  opacity: calc(var(--an) * 0.1 + var(--af) * 0.24);
+  --veil: inherit;
+  opacity: var(--veil, calc(var(--an) * 0.1 + var(--af) * 0.24));
   pointer-events: none;
   transition: translate 0.2s ease-out;
 }
