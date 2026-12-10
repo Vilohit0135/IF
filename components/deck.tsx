@@ -105,7 +105,7 @@ export function Deck({
     }
   }, [active]);
 
-  // Decode the pictures of the cards in view ahead of time. A picture that has never
+  // Decode the pictures of the middle card and its neighbours ahead of time. A picture that has never
   // been shown (the full face of a side card is hidden until it comes to the middle)
   // is otherwise decoded only as it fades in, and a phone shows a blank card meanwhile.
   useEffect(() => {
@@ -301,7 +301,7 @@ export function Deck({
             key={position}
             className="deck-slot"
             data-active={isActive ? "" : undefined}
-            data-near={distance < REACH ? "" : undefined}
+            data-near={distance <= 1 ? "" : undefined}
             style={
               {
                 "--i": offset,

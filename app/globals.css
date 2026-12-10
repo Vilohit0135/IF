@@ -346,12 +346,13 @@ body:has(.sign-in-intro) > :is(header, footer) {
 }
 
 /*
- * The cards in view each keep a layer of their own, so moving them is a cheap shuffle
- * of finished pictures instead of repainting them on every frame. The layers stay for
- * good: making them when a swipe starts meant drawing every card afresh at that very
- * moment, and phones showed the cards blank (white) or froze until it was done. The
- * hidden last card of each pile has none, as each layer holds a full card picture in
- * the phone's graphics memory; it only gets one once it is out of sight anyway.
+ * The middle card and the two beside it keep a layer of their own, so moving them is
+ * a cheap shuffle of finished pictures instead of repainting them on every frame. The
+ * layers stay for good: making them when a swipe starts meant drawing those cards
+ * afresh at that very moment. Only these three, because each layer is a full card
+ * picture held in graphics memory, and a phone with a sharp screen (3.5 pixels to
+ * the point) that runs out of it skips drawing parts of the page: they flash white.
+ * Layers on every card did exactly that on a OnePlus 7 Pro in Chrome.
  */
 .deck-slot[data-near] {
   will-change: transform, opacity;
