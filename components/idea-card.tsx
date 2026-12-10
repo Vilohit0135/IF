@@ -95,7 +95,8 @@ export function IdeaCard({
           <p className="mt-4 line-clamp-3 font-semibold leading-snug">{idea.pitch}</p>
           {idea.summary && <p className="mt-1.5 line-clamp-3 text-sm text-muted">{idea.summary}</p>}
 
-          <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
+          {/* On a phone-sized card the like shows as a heart and a number, so the whole row fits on one line. */}
+          <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-5 @md:gap-2">
             <Link href={appPath(idea.alias)} className={BUTTON_PRIMARY}>
               Launch
               <ArrowUpRightIcon />
@@ -109,6 +110,7 @@ export function IdeaCard({
               count={idea.likeCount}
               signedIn={signedIn}
               nextPath="/"
+              wordClassName="hidden @md:inline"
             />
             <ShareButton path={href} />
           </div>

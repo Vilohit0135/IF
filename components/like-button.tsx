@@ -17,9 +17,11 @@ type LikeButtonProps = {
   nextPath: string;
   /** Icon and number only, for tight spots such as grid tiles. */
   compact?: boolean;
+  /** Classes for the word "Like"/"Likes", such as hiding it while the card is narrow. */
+  wordClassName?: string;
 };
 
-export function LikeButton({ ideaId, liked, count, signedIn, nextPath, compact }: LikeButtonProps) {
+export function LikeButton({ ideaId, liked, count, signedIn, nextPath, compact, wordClassName }: LikeButtonProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   // Shows the click immediately; snaps to the server's numbers when they arrive.
@@ -30,7 +32,7 @@ export function LikeButton({ ideaId, liked, count, signedIn, nextPath, compact }
   const label = (
     <>
       <span className={NUMBER}>{shown.count}</span>
-      {!compact && (shown.count === 1 ? "Like" : "Likes")}
+      {!compact && <span className={wordClassName}>{shown.count === 1 ? "Like" : "Likes"}</span>}
     </>
   );
 

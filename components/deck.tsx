@@ -36,28 +36,12 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-/** A CSS cubic-bezier() timing function, for easing done in script. */
-function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
-  const curve = (a: number, b: number, t: number) =>
-    3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
-  return (x: number) => {
-    // x runs one way along the curve, so halving the range finds the t that gives it.
-    let low = 0;
-    let high = 1;
-    let t = x;
-    for (let i = 0; i < 24; i++) {
-      const at = curve(x1, x2, t);
-      if (Math.abs(at - x) < 1e-5) break;
-      if (at < x) low = t;
-      else high = t;
-      t = (low + high) / 2;
-    }
-    return curve(y1, y2, t);
-  };
-}
-
-// The same curve as --deck-ease in globals.css: it overshoots a little, so a card settles.
-const SETTLE_EASE = cubicBezier(0.3, 1.25, 0.5, 1);
+// After a swipe the cards glide into place like a spring with no bounce, starting at
+// the finger's own speed so letting go doesn't jolt them. This sets how briskly
+// (per second): the cards come to rest in about 0.7 s. Lower is slower and softer.
+const SETTLE_SPRING = 9;
+// The fastest the cards set off when let go, in cards per second.
+const MAX_RELEASE_SPEED = 6;
 
 /** The deck's measurements, as globals.css works them out for the current screen. */
 type Geometry = {
@@ -68,7 +52,6 @@ type Geometry = {
   tilt: number;
   pileTilt: number;
   k: number;
-  settleMs: number;
 };
 
 function readGeometry(stage: HTMLElement): Geometry {
@@ -82,7 +65,6 @@ function readGeometry(stage: HTMLElement): Geometry {
     tilt: read("--tilt"),
     pileTilt: read("--pile-tilt"),
     k: read("--k") || 1,
-    settleMs: read("--deck-ms") || 520,
   };
 }
 
@@ -263,20 +245,28 @@ export function Deck({
     return run.shift;
   }
 
-  /** Eases the cards from `from` cards off their places back into them. */
-  function settle(element: HTMLElement, from: number, geometry: Geometry) {
+  /**
+   * Glides the cards from `from` cards off their places back into them, setting off
+   * at `speed` (cards per second, the finger's speed when it lifted).
+   */
+  function settle(element: HTMLElement, from: number, speed: number, geometry: Geometry) {
     const done = () => {
       settling.current = null;
       unposeCards(element);
       delete element.dataset.held;
     };
-    if (from === 0 || prefersReducedMotion()) return done();
+    if ((from === 0 && speed === 0) || prefersReducedMotion()) return done();
     const start = performance.now();
+    const w = SETTLE_SPRING;
+    // A critically damped spring: x(t) = (x0 + (v0 + w·x0)·t)·e^(−w·t).
+    const b = speed + w * from;
     const frame = (now: number) => {
-      const progress = Math.min(1, (now - start) / geometry.settleMs);
-      const shift = from * (1 - SETTLE_EASE(progress));
+      const t = (now - start) / 1000;
+      const decay = Math.exp(-w * t);
+      const shift = (from + b * t) * decay;
+      const velocity = (speed - w * b * t) * decay;
       poseCards(element, shift, geometry);
-      if (progress >= 1) return done();
+      if ((Math.abs(shift) < 0.002 && Math.abs(velocity) < 0.05) || t > 2) return done();
       settling.current = { frame: requestAnimationFrame(frame), shift };
     };
     settling.current = { frame: requestAnimationFrame(frame), shift: from };
@@ -379,8 +369,14 @@ export function Deck({
       // Place the cards that just arrived at the ends before the screen is drawn.
       poseCards(element, left, geometry);
     }
-    // The cards are already moving with the finger, so they all ease in together.
-    settle(element, left, geometry);
+    // Carry on at the finger's speed, unless it had stopped before lifting.
+    const stillFor = event.timeStamp - state.lastTime;
+    const speed =
+      cancelled || stillFor > 100
+        ? 0
+        : clamp((state.speed / state.cardPx) * 1000, -MAX_RELEASE_SPEED, MAX_RELEASE_SPEED);
+    // The cards are already moving with the finger, so they all glide in together.
+    settle(element, left, speed, geometry);
   }
 
   function handleClickCapture(event: MouseEvent<HTMLDivElement>) {
