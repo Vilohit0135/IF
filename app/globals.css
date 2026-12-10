@@ -434,6 +434,16 @@ body:has(.sign-in-intro) > :is(header, footer) {
   will-change: transform, opacity;
 }
 
+/*
+ * Within those three, each face (the full card and the compact one) has a layer too,
+ * so their cross-fade on the way between the middle and the side is a blend of two
+ * finished pictures. Drawn into the card's own layer instead, the whole card was
+ * redrawn on every frame of a move, and phones showed a blank box while it caught up.
+ */
+.deck-slot[data-near] > :is(.deck-full, .deck-compact) {
+  will-change: opacity;
+}
+
 /* The full card. It fades out over the second half of the trip to the side. */
 .deck-full {
   --an: inherit;
@@ -499,12 +509,16 @@ body:has(.sign-in-intro) > :is(header, footer) {
 
 @media (hover: none) and (pointer: coarse) {
   /*
-   * No frosted glass anywhere in the deck on phones. Each blurred piece (the glass
-   * cards, the tags on a cover, the Save button) makes the browser keep the card
-   * behind it as extra picture layers and re-blur them on every frame of a swipe,
-   * which runs a phone out of graphics memory: the screen stutters and flashes.
+   * No blur anywhere in the deck on phones. Each blurred piece (the glass cards, the
+   * tags on a cover, the Save button) makes the browser keep the card behind it as
+   * extra picture layers and re-blur them on every frame of a swipe, which runs a
+   * phone out of graphics memory: the screen stutters and flashes.
+   *
+   * The middle card keeps its see-through glass, as on a laptop, just without the
+   * blur. The compact cards at the sides are near solid instead: unblurred, the cards
+   * of a pile would show their text through one another.
    */
-  .deck .idea-glass {
+  .deck .deck-compact .idea-glass {
     background: rgb(255 255 255 / 0.9);
   }
 
