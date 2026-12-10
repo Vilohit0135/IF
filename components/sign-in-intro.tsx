@@ -1,23 +1,23 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 
 const INTRO_DURATION_MS = 4_000;
 
 export function SignInIntro({ next }: { next: string }) {
-  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    // A full page load, not a client-side jump: the browser's page cache can still
+    // hold what the destination answered before sign-in (a redirect back to sign-in).
+    const continueToDestination = () => window.location.replace(next);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      router.replace(next);
+      continueToDestination();
       return;
     }
 
-    const continueToDestination = () => router.replace(next);
     let active = true;
     let timer = window.setTimeout(continueToDestination, 8_000);
     video.play().then(
@@ -36,7 +36,7 @@ export function SignInIntro({ next }: { next: string }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [next, router]);
+  }, [next]);
 
   return (
     <video
