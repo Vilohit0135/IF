@@ -560,3 +560,46 @@ body:has(.sign-in-intro) > :is(header, footer) {
     opacity: 0;
   }
 }
+
+/* The Launch screen (components/launch-screen.tsx): a ring pulses out of the idea's
+   tile and a bar keeps moving while the app loads. The fallback link fades in late. */
+.launch-ring {
+  animation: launch-ring 1.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+.launch-bar {
+  animation: launch-bar 1.2s ease-in-out infinite;
+}
+.launch-late {
+  animation: rise 0.35s ease-out 4s backwards;
+}
+
+@keyframes launch-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+@keyframes launch-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-ring {
+    animation: none;
+    opacity: 0;
+  }
+  .launch-bar {
+    animation: none;
+    transform: translateX(75%);
+  }
+}
