@@ -73,7 +73,7 @@ export function Deck({
   // Where a just-released drag left the cards, measured from their new places.
   const released = useRef<number | null>(null);
   const justDragged = useRef(false);
-  // Ends the moving state once the cards have settled after a drag.
+  // Puts the dealt-hand stagger back once the cards have settled after a drag.
   const settle = useRef<number | null>(null);
   const height = useRef<number | null>(null);
   const heightChange = useRef<Animation | null>(null);
@@ -104,6 +104,14 @@ export function Deck({
       );
     }
   }, [active]);
+
+  // Decode the pictures of the cards in view ahead of time. A picture that has never
+  // been shown (the full face of a side card is hidden until it comes to the middle)
+  // is otherwise decoded only as it fades in, and a phone shows a blank card meanwhile.
+  useEffect(() => {
+    const images = stage.current?.querySelectorAll<HTMLImageElement>(".deck-slot[data-near] img");
+    images?.forEach((image) => image.decode().catch(() => {}));
+  }, [active, ideas]);
 
   // Keep the known height current when it changes for other reasons: a new comment, a resized window.
   useEffect(() => {
@@ -192,7 +200,6 @@ export function Deck({
       element.setPointerCapture(event.pointerId);
       element.dataset.dragging = "";
       if (settle.current !== null) window.clearTimeout(settle.current);
-      element.dataset.moving = "";
       window.getSelection()?.removeAllRanges();
     }
 
@@ -237,7 +244,6 @@ export function Deck({
     settle.current = window.setTimeout(() => {
       settle.current = null;
       element.style.removeProperty("--stagger");
-      delete element.dataset.moving;
     }, 700);
     if (cards !== 0) {
       released.current = dragged + cards;
@@ -295,7 +301,7 @@ export function Deck({
             key={position}
             className="deck-slot"
             data-active={isActive ? "" : undefined}
-            data-near={distance <= 2 ? "" : undefined}
+            data-near={distance < REACH ? "" : undefined}
             style={
               {
                 "--i": offset,
