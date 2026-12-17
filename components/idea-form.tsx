@@ -20,6 +20,7 @@ import {
   type ScoredField,
 } from "@/lib/idea-rules";
 import type { EdgeDraft, IdeaBrief, IdeaCardData, IdeaDraft, IdeaEditData } from "@/lib/types";
+import { CoverEditor, type CoverCrop } from "./cover-editor";
 import { Field } from "./form-field";
 import { IdeaCard } from "./idea-card";
 import { IdeaTile } from "./idea-tile";
@@ -219,12 +220,17 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
   const [aliasTouched, setAliasTouched] = useState(Boolean(idea));
   // The image chosen in this visit, shown before it is saved.
   // `from` is the weight it had before it was made lighter, when it was.
+  // `source` is the image before any crop, so cropping again starts from it and not
+  // from the last crop; `crop` is where that last crop left off.
   const [picked, setPicked] = useState<{
     url: string;
     name: string;
     size: number;
     from: number | null;
+    source: Blob | string;
+    crop: CoverCrop | null;
   } | null>(null);
+  const [cropping, setCropping] = useState(false);
   const [coverNote, setCoverNote] = useState<string | null>(null);
   const [removeCover, setRemoveCover] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -409,6 +415,8 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
       name: file.name,
       size: fitted.size,
       from: fitted === file ? null : file.size,
+      source: fitted,
+      crop: null,
     });
   }
 
@@ -416,6 +424,34 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
     if (fileField.current) fileField.current.value = "";
     setPicked(null);
     setCoverNote(null);
+  }
+
+  // What the crop dialog works on: the image chosen now, or else the saved cover.
+  const cropSource = picked?.source ?? (removeCover ? null : (idea?.coverUrl ?? null));
+
+  /** Opens the crop dialog, or, when there is no image yet, the file picker. */
+  function adjustCover() {
+    if (cropSource) setCropping(true);
+    else fileField.current?.click();
+  }
+
+  /** Puts the cropped cover in the file field, which is what gets uploaded. */
+  function applyCrop(file: File, crop: CoverCrop) {
+    if (!fileField.current || !cropSource) return;
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    fileField.current.files = transfer.files;
+    setPicked({
+      url: URL.createObjectURL(file),
+      name: picked?.name ?? "Current image",
+      size: file.size,
+      from: null,
+      source: cropSource,
+      crop,
+    });
+    setRemoveCover(false);
+    setCoverNote(null);
+    setCropping(false);
   }
 
   // The idea as the gallery would show it right now, with stand-ins for what is still empty.
@@ -441,7 +477,7 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
     <form
       ref={form}
       action={formAction}
-      className="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-6"
+      className="lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:items-start lg:gap-6"
     >
       {idea && <input type="hidden" name="id" value={idea.id} />}
       <input type="hidden" name="scoreTokens" value={JSON.stringify(tokens)} />
@@ -676,20 +712,27 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
           <div className="sm:col-span-2">
             {picked ? (
               <div className="flex items-center gap-3 rounded-xl border border-line bg-wash/60 p-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={picked.url}
-                  alt=""
-                  className="h-14 w-28 shrink-0 rounded-lg border border-line object-cover"
-                />
+                <button
+                  type="button"
+                  onClick={adjustCover}
+                  aria-label="Zoom and crop the image"
+                  title="Zoom and crop"
+                  className="shrink-0 overflow-hidden rounded-lg border border-line transition hover:ring-2 hover:ring-accent/40"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={picked.url} alt="" className="block h-14 w-28 object-cover" />
+                </button>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{picked.name}</p>
                   <p className="text-xs text-subtle">
                     {fileSize(picked.size)}
-                    {picked.from !== null && `, made lighter from ${fileSize(picked.from)}`} · saved
-                    with the idea
+                    {picked.from !== null && `, made lighter from ${fileSize(picked.from)}`}
+                    {picked.crop && ", cropped"} · saved with the idea
                   </p>
                 </div>
+                <button type="button" onClick={adjustCover} className={BUTTON_INLINE}>
+                  Zoom and crop
+                </button>
                 <button
                   type="button"
                   onClick={clearCover}
@@ -703,14 +746,23 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
             ) : (
               idea?.coverUrl && (
                 <div className="mb-3 flex items-center gap-3 rounded-xl border border-line bg-wash/60 p-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={idea.coverUrl}
-                    alt=""
-                    className={`h-14 w-28 shrink-0 rounded-lg border border-line object-cover transition ${
-                      removeCover ? "opacity-40 grayscale" : ""
-                    }`}
-                  />
+                  <button
+                    type="button"
+                    onClick={adjustCover}
+                    disabled={removeCover}
+                    aria-label="Zoom and crop the image"
+                    title="Zoom and crop"
+                    className="shrink-0 overflow-hidden rounded-lg border border-line transition enabled:hover:ring-2 enabled:hover:ring-accent/40"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={idea.coverUrl}
+                      alt=""
+                      className={`block h-14 w-28 object-cover transition ${
+                        removeCover ? "opacity-40 grayscale" : ""
+                      }`}
+                    />
+                  </button>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">Current image</p>
                     <label className="mt-1 flex items-center gap-2 text-sm text-muted">
@@ -724,6 +776,11 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
                       Remove it and use a generated cover
                     </label>
                   </div>
+                  {!removeCover && (
+                    <button type="button" onClick={adjustCover} className={BUTTON_INLINE}>
+                      Zoom and crop
+                    </button>
+                  )}
                 </div>
               )
             )}
@@ -970,19 +1027,40 @@ function IdeaFields({ idea, draft, assist }: IdeaFormProps) {
           <h2 className="text-sm font-semibold">Live preview</h2>
           <Segmented label="Preview as" value={look} onChange={setLook} options={LOOKS} />
         </div>
-        {/* A picture of the real card: nothing in it can be clicked or tabbed to. */}
-        <div inert className="mt-3">
-          {look === "card" ? (
-            <IdeaCard idea={preview} signedIn withoutFeedback />
-          ) : (
-            <div className="mx-auto max-w-72">
+        <div className={`relative mt-3 ${look === "tile" ? "mx-auto max-w-72" : ""}`}>
+          {/* A picture of the real card: nothing in it can be clicked or tabbed to. */}
+          <div inert>
+            {look === "card" ? (
+              <IdeaCard idea={preview} signedIn withoutFeedback />
+            ) : (
               <IdeaTile idea={preview} signedIn />
-            </div>
-          )}
+            )}
+          </div>
+          {/* Laid over the card's picture: a click on it opens the crop dialog. */}
+          <button
+            type="button"
+            onClick={adjustCover}
+            aria-label={cropSource ? "Zoom and crop the cover image" : "Choose a cover image"}
+            className="group absolute inset-x-0 top-0 grid aspect-[2/1] cursor-pointer place-items-center rounded-t-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          >
+            <span className="rounded-lg bg-ink/75 px-3 py-1.5 text-xs font-medium text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+              {cropSource ? "Zoom and crop" : "Choose an image"}
+            </span>
+          </button>
         </div>
         <p className="mt-3 text-xs text-subtle">
-          How the idea will look in the gallery. It follows what you type.
+          How the idea will look in the gallery. It follows what you type. Click the picture to
+          zoom and crop it.
         </p>
+        {cropping && cropSource && (
+          <CoverEditor
+            source={cropSource}
+            name={picked?.name ?? "cover"}
+            crop={picked?.crop ?? null}
+            onApply={applyCrop}
+            onClose={() => setCropping(false)}
+          />
+        )}
       </aside>
 
       {/* Stays at the bottom of the window, so saving never needs a scroll to the end of the form. */}
